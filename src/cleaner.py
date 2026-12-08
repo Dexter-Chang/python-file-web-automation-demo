@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 
 import pandas as pd
@@ -123,6 +124,26 @@ def ensure_configured_columns(
     return dataframe
 
 
+def _apply_cleaner(series: pd.Series, cleaner: Callable[[object], str | None]) -> pd.Series:
+    """Apply a cleaner and keep missing values as None.
+
+    pandas 3 stores None as NaN in the default string dtype, so the result
+    is kept as object dtype to preserve None across pandas versions.
+    """
+    return pd.Series([cleaner(value) for value in series], index=series.index, dtype=object)
+
+
+def _is_missing(value: object) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    try:
+        return bool(pd.isna(value))
+    except (TypeError, ValueError):
+        return False
+
+
 def apply_cleaning_rules(
     dataframe: pd.DataFrame,
     rules: dict | None = None,
@@ -132,19 +153,22 @@ def apply_cleaning_rules(
     cleaning_rules = config.get("cleaning_rules", {})
 
     for column in cleaning_rules.get("trim_whitespace", []):
-        dataframe[column] = dataframe[column].apply(_to_optional_text)
+        dataframe[column] = _apply_cleaner(dataframe[column], _to_optional_text)
 
     for column in cleaning_rules.get("lowercase", []):
-        dataframe[column] = dataframe[column].apply(_clean_lowercase_text)
+        dataframe[column] = _apply_cleaner(dataframe[column], _clean_lowercase_text)
 
     for column in cleaning_rules.get("digits_only", []):
-        dataframe[column] = dataframe[column].apply(_clean_digits_only)
+        dataframe[column] = _apply_cleaner(dataframe[column], _clean_digits_only)
 
     for column in cleaning_rules.get("amount_decimal", []):
-        dataframe[column] = dataframe[column].apply(_clean_amount_decimal)
+        dataframe[column] = _apply_cleaner(dataframe[column], _clean_amount_decimal)
 
     for column, output_format in cleaning_rules.get("date_format", {}).items():
-        dataframe[column] = dataframe[column].apply(lambda value: _clean_date(value, output_format))
+        dataframe[column] = _apply_cleaner(
+            dataframe[column],
+            lambda value, fmt=output_format: _clean_date(value, fmt),
+        )
 
     return dataframe
 
@@ -158,7 +182,7 @@ def split_valid_and_invalid_rows(
     fields = required_columns or config.get("required_columns", [])
 
     def row_error_reason(row: pd.Series) -> str:
-        missing_fields = [field for field in fields if not row.get(field)]
+        missing_fields = [field for field in fields if _is_missing(row.get(field))]
         if missing_fields:
             return f"missing_required_fields:{','.join(missing_fields)}"
         return ""
