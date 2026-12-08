@@ -6,6 +6,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 INPUT_DIR = PROJECT_ROOT / "input"
+SAMPLES_DIR = PROJECT_ROOT / "samples"
 OUTPUT_DIR = PROJECT_ROOT / "output"
 ARCHIVE_DIR = PROJECT_ROOT / "archive"
 LOGS_DIR = PROJECT_ROOT / "logs"

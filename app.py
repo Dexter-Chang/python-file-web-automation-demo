@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from src.cleaner import normalize_header
-from src.config import INPUT_DIR, load_column_aliases, load_rules
+from src.config import SAMPLES_DIR, load_column_aliases, load_rules
 from src.pipeline import process_dataframes, process_urls
 from src.url_loader import load_urls_from_file, parse_pasted_urls
 
@@ -41,7 +41,7 @@ def read_uploaded_dataframe(file_name: str, payload: bytes) -> pd.DataFrame:
 def load_demo_data() -> tuple[list[pd.DataFrame], list[str]]:
     dataframes: list[pd.DataFrame] = []
     file_names: list[str] = []
-    for path in sorted(INPUT_DIR.iterdir()):
+    for path in sorted(SAMPLES_DIR.glob('sample_before_*')):
         if path.suffix.lower() not in {'.csv', '.xlsx'}:
             continue
         file_names.append(path.name)
@@ -156,7 +156,7 @@ def get_available_input() -> dict:
 
     if source_mode == 'Use bundled demo files':
         dataframes, file_names = load_demo_data()
-        st.caption('Loaded bundled sample files from the input/ folder for quick demo use.')
+        st.caption('Loaded bundled sample files from the samples/ folder for quick demo use.')
         return {'kind': 'files', 'dataframes': dataframes, 'file_names': file_names}
 
     if source_mode == 'Upload my own files':
