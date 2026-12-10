@@ -19,6 +19,46 @@ A compact portfolio demo that shows how I build Python workflows for cleaning, s
 - Public webpage data intake into the same workflow
 - A simple UI for non-technical users
 
+## SQL Layer: Safe Re-runs and Validation Queries
+
+The cleaning pipeline removes duplicates inside one run. The SQL layer covers what happens when the **same data arrives again**: cleaned rows are loaded into SQLite, keyed by email, so a re-run changes nothing.
+
+```bash
+python -m src.db_demo --reset      # loads the sample files twice, then runs the SQL checks
+python src/main.py --db output/customers.db   # real run: also upserts into a SQLite file
+```
+
+Example output of the demo:
+
+```text
+Load #1: read 6, kept 3, duplicates removed 1, invalid 2 (balanced: True) -> inserted 3, updated 0, unchanged 0; rows in table: 3
+Load #2: read 6, kept 3, duplicates removed 1, invalid 2 (balanced: True) -> inserted 0, updated 0, unchanged 3; rows in table: 3
+```
+
+**How a re-run is made safe** (`src/database.py`)
+
+- Email is the table's primary key. Each row is looked up first: new → insert, same content → skip, changed → update. A row that has not changed is not touched at all.
+- The whole load is one transaction: if one row is bad, nothing is written.
+- Every load is recorded in a `load_runs` table (rows in, inserted, updated, unchanged), so a re-run is visible as "0 inserted, 3 unchanged".
+
+**How cleaning results are validated** (`sql/validation_checks.sql`)
+
+| Check | What it looks for | SQL used |
+|---|---|---|
+| Row count reconciliation | rows read = kept + duplicates removed + invalid | Python, on the run summary |
+| `duplicate_email_ignoring_case` | same email in different letter case | `GROUP BY` + `HAVING` |
+| `missing_required_fields` | empty required values | `WHERE` + `trim` |
+| `phone_not_digits_only` | phone numbers that kept punctuation | `GLOB` |
+| `invalid_date` | bad format or impossible dates such as 2026-02-30 | `GLOB`, `date()` round trip |
+| `load_ledger_mismatch` | a run's "inserted" count vs. rows it actually created | `LEFT JOIN` + `GROUP BY` |
+| `review_amount_outliers` | amounts above 3x the average of the other rows (review item, not a failure) | correlated subquery |
+
+Each check returns the violating rows, so zero rows means it passed. The tests (`tests/test_database.py`) plant known bad rows and assert that each check catches them, so a check that silently returns nothing would fail the tests.
+
+Two things the tests turned up while I wrote them: SQLite's `date()` quietly turns 2026-02-30 into 2026-03-02 instead of rejecting it (so the check compares the round trip), and an "above 3x the average" rule can never fire on a small table if the average includes the row itself (so it compares against the other rows).
+
+**繁中摘要：** 清洗流程原本只在「單次」內去重。這一層把清洗後的資料寫進 SQLite（以 email 為主鍵，有就更新、沒有就新增、內容相同就不動），所以同一批資料重跑兩次，資料表不會多出重複列；並用 SQL 查詢檢查重複、必填、格式、日期與筆數對帳。這一層目前只在命令列與測試中使用，線上網頁版 demo 沒有接資料庫。
+
 ## Typical Client Use Cases
 
 - Cleaning messy spreadsheet exports
